@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수업실연 스터디 채점표</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>수업실연 스터디 채점표</h1>
+    <p>초등특수 2차 · 박해인 특수교육 채점표를 고쳐 쓰는 개인용</p>
+  </header>
+
+  <div class="card">
+    <div class="pick">
+      <div class="chips" id="cReg"></div>
+      <div class="chips" id="cYear"></div>
+      <div class="ptitle" id="ptitle"></div>
+      <div class="tools">
+        <button class="sbtn" id="editBtn">✎ 항목 수정</button>
+        <button class="sbtn" id="dupBtn">복제해서 새 문제</button>
+        <button class="sbtn" id="newBtn">+ 새 문제</button>
+      </div>
+    </div>
+    <div class="row">
+      <label>실연자<input type="text" id="who"></label>
+      <label>채점자<input type="text" id="by"></label>
+    </div>
+    <div class="legend">O 확인 · X 안 함 · ? 모르겠음, 애매함</div>
+  </div>
+
+  <div id="sheet"></div>
+  <div class="card" id="resultcard">
+    <h2>결과</h2>
+    <div class="note" id="meta" style="margin:-4px 0 10px"></div>
+    <div class="sum">
+      <div class="big" id="pct">0%</div>
+      <div class="bar"><i id="barfill"></i></div>
+      <div class="note" id="done"></div>
+    </div>
+    <div id="missbox"></div>
+    <label style="display:block;margin-top:12px;font-size:12px;color:var(--sub)">총평
+      <textarea id="overall"></textarea>
+    </label>
+  </div>
+  <div class="btns">
+    <button class="btn" id="share">결과 이미지 공유</button>
+    <button class="btn ghost" id="img">이미지로 저장</button>
+    <button class="btn ghost" id="reset">새로 채점</button>
+  </div>
+
+  <div class="card mine">
+    <h2>내 문제 관리</h2>
+    <div class="note" id="mineInfo"></div>
+    <div class="btns">
+      <button class="btn ghost" id="exportBtn">파일로 내보내기</button>
+      <button class="btn ghost" id="importBtn">파일 가져오기</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="note" style="margin:10px 0 0">스터디 문제와 기출 항목 수정은 이 브라우저에만 저장돼요. 내보낸 파일을 스터디원에게 보내면 그대로 가져올 수 있고, 브라우저 기록을 지우기 전 백업으로도 쓸 수 있어요.</p>
+  </div>
+
+  <p class="note fb">원본: <a href="https://moduefe-apps.github.io/haeinmanse/" target="_blank" rel="noopener">박해인 특수교육 수업실연 스터디 채점표</a>
+    <span id="mailWrap"><br>기출 채점 항목이 원고와 다르면 원작자에게 <a id="mail" href="mailto:yeonjaaaa@naver.com">수정 건의 메일 보내기</a></span></p>
+</div>
+
+<!-- 문제 편집 창 -->
+<div class="ed-back" id="editor" hidden>
+  <div class="ed" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+    <div class="ed-head">
+      <h2 id="edTitle">새 문제 만들기</h2>
+      <button class="x" id="edClose" aria-label="닫기">×</button>
+    </div>
+    <div class="ed-body">
+      <div class="row">
+        <label class="fld short" id="edLabelWrap">버튼 이름<input type="text" id="edLabel" maxlength="30" placeholder="예: 4주차"></label>
+        <label class="fld">문제 이름<input type="text" id="edName" maxlength="160" placeholder="예: 국어 '급식 시간에 대화하기'"></label>
+      </div>
+      <p class="ed-note" id="edNote"></p>
+      <div id="edGroups"></div>
+      <button class="sbtn" id="edAddGroup">+ 묶음 추가</button>
+      <p class="ed-note">한 줄에 한 항목씩 써요. 빈 줄은 무시돼요. 학생 특성은 ‘이름 · 특성’처럼 쓰면 원본과 같은 모양이 돼요.</p>
+    </div>
+    <div class="ed-foot">
+      <button class="btn ghost danger" id="edDelete">삭제</button>
+      <button class="btn ghost" id="edRevert">원본으로 되돌리기</button>
+      <span class="sp"></span>
+      <button class="btn ghost" id="edCancel">취소</button>
+      <button class="btn" id="edSave">저장</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- 원본 문제 데이터(자동 생성) → 앱 -->
+<script src="js/problems.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
