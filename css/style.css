@@ -107,3 +107,12 @@ body.noscroll{overflow:hidden}
   .eg-cnt{display:none}
 }
 .toast{z-index:30}
+
+/* ===== 추가: 조건 채움/전체 ===== */
+h2 .cond{margin-left:auto;font-size:12px;font-weight:700;color:var(--sub);border:1px solid var(--line);border-radius:999px;padding:1px 9px;white-space:nowrap}
+h2 .cond.full{color:var(--ok);background:var(--ok-soft);border-color:transparent}
+.condsum{list-style:none;margin:6px 0 0;padding:0;font-size:14px}
+.condsum li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.condsum li:last-child{border-bottom:0}
+.condsum b{color:var(--no);white-space:nowrap}
+.condsum b.full{color:var(--ok)}

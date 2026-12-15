@@ -9,6 +9,7 @@ const $ = s => document.querySelector(s);
 function esc(s){ return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2600); }
 const titleOf = (label, name) => label && name ? `${label} · ${name}` : (label || name);
+const isCond = t => /^조건\s*·/.test(t);  // '조건 ·'으로 시작하는 항목은 묶음별 채움/전체를 셈
 
 /* ===== 스터디 기본 문제 (js/study-problems.js) ===== */
 const BASE = (typeof STUDY_LIST !== "undefined" && Array.isArray(STUDY_LIST) ? STUDY_LIST : []).map(x => ({
@@ -130,8 +131,9 @@ const PEN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke=
 function render(){
   let idx = 0, html = "";
   const P = BYID[cur.p];
-  if (P) P.groups.forEach(g => {
-    html += `<div class="card"><h2>${esc(g.name)}<span class="count">${g.items.length}항목</span></h2>`;
+  if (P) P.groups.forEach((g, gi) => {
+    const nc = g.items.filter(isCond).length;
+    html += `<div class="card"><h2>${esc(g.name)}<span class="count">${g.items.length}항목</span>${nc ? `<span class="cond" data-cg="${gi}">조건 0/${nc}</span>` : ""}</h2>`;
     g.items.forEach(t => {
       const i = idx++, v = cur.s[i];
       html += `<div class="item ${cur.m[i]?"open":""}" data-i="${i}">
@@ -173,7 +175,20 @@ function summary(){
   const xs = items.map((it,i) => cur.s[i]===0 ? row(it,i,"d0","X") : "").join("");
   const qs = items.map((it,i) => cur.s[i]===1 ? row(it,i,"d1","?") : "").join("");
   const ms = items.map((it,i) => (cur.s[i]===2||cur.s[i]===-1)&&cur.m[i] ? row(it,i,cur.s[i]===2?"d2":"dn",cur.s[i]===2?"O":"–") : "").join("");
+  // 묶음별 조건 채움/전체 (제목 옆 표시 + 결과 카드)
+  const conds = [];
+  let k = 0;
+  if (BYID[cur.p]) BYID[cur.p].groups.forEach((g, gi) => {
+    let tot = 0, got = 0;
+    g.items.forEach(t => { const i = k++; if (isCond(t)) { tot++; if (cur.s[i] === 2) got++; } });
+    if (!tot) return;
+    conds.push({name:g.name, got, tot});
+    const el = document.querySelector(`#sheet .cond[data-cg="${gi}"]`);
+    if (el) { el.textContent = `조건 ${got}/${tot}`; el.classList.toggle("full", got === tot); }
+  });
+  const cs = conds.map(c => `<li><span>${esc(c.name)}</span><b class="${c.got===c.tot?"full":""}">${c.got}/${c.tot}</b></li>`).join("");
   $("#missbox").innerHTML =
+    (cs?`<p class="note" style="margin:10px 0 0">문항별 조건 (채움/전체)</p><ul class="condsum">${cs}</ul>`:"")+
     (xs?`<p class="note" style="margin:10px 0 0">놓친 조건</p><ul class="miss">${xs}</ul>`:"")+
     (qs?`<p class="note" style="margin:10px 0 0">더 분명하게 보여 줄 것</p><ul class="miss">${qs}</ul>`:"")+
     (ms?`<p class="note" style="margin:10px 0 0">그 밖의 메모</p><ul class="miss">${ms}</ul>`:"");
