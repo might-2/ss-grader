@@ -1,6 +1,13 @@
 /* 수업실연 스터디 채점표
    - 채점 화면과 결과 이미지는 원본(moduefe-apps/haeinmanse)의 로직을 그대로 따름
    - 문제: js/study-problems.js 의 스터디 기본 문제(모든 기기 공통) + 이 기기에서 만든 문제
+   - 묶음 방식 두 가지
+     · O/X 묶음: 항목마다 O / X / ? + 메모 (원본과 같음)
+     · 체크박스 묶음: 한 줄이
+         "라벨: 옵션 | 옵션"        체크박스 여러 개 (|| 뒤 옵션은 '아쉬움'으로 빨갛게)
+         "라벨:"                    적는 칸 (예: 시간:, 피드백:)
+         "그냥 글"                  체크박스 하나
+   - '조건' 라벨 줄의 옵션, '조건 ·'으로 시작하는 항목은 묶음마다 채움/전체를 셈
    - 기본 문제 항목 수정(되돌리기 가능), 새 문제 만들기·복제·삭제, 파일로 내보내기·가져오기 */
 (() => {
 "use strict";
@@ -9,12 +16,31 @@ const $ = s => document.querySelector(s);
 function esc(s){ return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2600); }
 const titleOf = (label, name) => label && name ? `${label} · ${name}` : (label || name);
-const isCond = t => /^조건\s*·/.test(t);  // '조건 ·'으로 시작하는 항목은 묶음별 채움/전체를 셈
+const isCond = t => /^조건\s*·/.test(t);
+const SEP = "␟";
+
+/* ===== 체크박스 묶음의 한 줄 읽기 ===== */
+function parseLine(line){
+  const m = String(line).match(/^([^:|]{1,30}):\s*(.*)$/);
+  if (!m) return {kind:"one", label:"", opts:[{t:line, good:false, bad:false}], cond:isCond(line)};
+  const label = m[1].trim(), rest = m[2].trim();
+  if (!rest) return {kind:"text", label};
+  const parts = rest.split("||");
+  const split = s => (s || "").split("|").map(x => x.trim()).filter(Boolean);
+  const two = parts.length > 1;
+  const opts = split(parts[0]).map(t => ({t, good:two, bad:false}))
+    .concat(two ? split(parts.slice(1).join("|")).map(t => ({t, good:false, bad:true})) : []);
+  return {kind:"row", label, opts, cond: label === "조건"};
+}
+// 체크박스는 C, 적는 칸은 T로 시작하는 글자 키 (HTML 속성에 그대로 들어가도 안전한 문자만 사용)
+const okey = (g, r, o) => "C" + SEP + g.name + SEP + r.label + SEP + o.t;
+const tkey = (g, r) => "T" + SEP + g.name + SEP + r.label;
+const TEXT_PH = {"시간":"예: 4분 15초", "피드백":"짧게 메모"};
 
 /* ===== 스터디 기본 문제 (js/study-problems.js) ===== */
 const BASE = (typeof STUDY_LIST !== "undefined" && Array.isArray(STUDY_LIST) ? STUDY_LIST : []).map(x => ({
   id: x.id, label: x.label || "", name: x.name || "",
-  groups: x.groups.map(([name, items]) => ({name, items: items.slice()}))
+  groups: x.groups.map(([name, items, mode]) => ({name, items: items.slice(), mode: mode === "check" ? "check" : "ox"}))
 }));
 const BASE_BY_ID = Object.fromEntries(BASE.map(b => [b.id, b]));
 const TEMPLATE_COMMON = (typeof COMMON_ITEMS !== "undefined" && Array.isArray(COMMON_ITEMS)) ? COMMON_ITEMS.slice() : [];
@@ -28,7 +54,8 @@ function cleanGroups(gs){
   if (!Array.isArray(gs)) return null;
   const out = gs.map(g => ({
     name: str(g && g.name, 60) || "묶음",
-    items: (Array.isArray(g && g.items) ? g.items : []).map(x => str(x, 300)).filter(Boolean)
+    items: (Array.isArray(g && g.items) ? g.items : []).map(x => str(x, 400)).filter(Boolean),
+    mode: g && g.mode === "check" ? "check" : "ox"
   })).filter(g => g.items.length);
   return out.length ? out : null;
 }
@@ -46,7 +73,7 @@ function normalize(o){
   });
   const ov = (o.overrides && typeof o.overrides === "object") ? o.overrides : {};
   Object.keys(ov).forEach(id => {
-    const b = BASE_BY_ID[id]; if (!b || !ov[id]) return;   // 없어진 문제(예: 예전 기출)의 수정본은 버림
+    const b = BASE_BY_ID[id]; if (!b || !ov[id]) return;   // 없어진 문제의 수정본은 버림
     const groups = cleanGroups(ov[id].groups); if (!groups) return;
     let label = str(ov[id].label, 30), name = str(ov[id].name, 160);
     if (!label && !name) { label = b.label; name = b.name; }
@@ -85,18 +112,35 @@ function rebuild(){
 }
 rebuild();
 
-/* ===== 채점 상태 (원본과 같음: 채점 기록은 저장하지 않음) ===== */
-function flatItems(pid){ const out=[]; if (BYID[pid]) BYID[pid].groups.forEach(g=>g.items.forEach(t=>out.push({g:g.name, t}))); return out; }
-function blank(pid){ const n = flatItems(pid).length; return {p:pid, who:"", by:"", s:Array(n).fill(-1), m:Array(n).fill(""), o:""}; }
+/* ===== 채점 상태 (원본과 같음: 채점 기록은 저장하지 않음) =====
+   s/m: O/X 항목의 표시·메모, ck: 체크박스(글자 기준 키), tx: 적는 칸 */
+function flatItems(pid){ const out=[]; if (BYID[pid]) BYID[pid].groups.forEach(g=>{ if (g.mode !== "check") g.items.forEach(t=>out.push({g:g.name, t})); }); return out; }
+function blank(pid){ const n = flatItems(pid).length; return {p:pid, who:"", by:"", s:Array(n).fill(-1), m:Array(n).fill(""), o:"", ck:{}, tx:{}}; }
 let cur = blank(ALL.length ? ALL[0].id : null);
+const dirty = () => cur.s.some(v => v >= 0) || Object.keys(cur.ck).length > 0 || Object.values(cur.tx).some(v => v.trim());
 
-/* 문제 항목이 바뀌어도, 글자가 같은 항목은 채점·메모를 그대로 살림 */
+/* 문제 항목이 바뀌어도, 글자가 같은 항목은 채점·메모를 그대로 살림 (체크박스는 글자 기준이라 그대로 유지) */
 function remapScores(oldFlat){
   const keep = new Map();
   oldFlat.forEach((it, i) => { if (!keep.has(it.t)) keep.set(it.t, {s:cur.s[i], m:cur.m[i]}); });
   const nf = flatItems(cur.p);
   cur.s = nf.map(it => keep.has(it.t) ? keep.get(it.t).s : -1);
   cur.m = nf.map(it => keep.has(it.t) ? keep.get(it.t).m : "");
+}
+
+/* 묶음 하나의 조건 채움/전체 */
+function condCount(g, gStart){
+  let tot = 0, got = 0;
+  if (g.mode === "check") {
+    g.items.forEach(line => {
+      const r = parseLine(line);
+      if (r.kind === "text" || !r.cond) return;
+      r.opts.forEach(o => { tot++; if (cur.ck[okey(g, r, o)]) got++; });
+    });
+  } else {
+    g.items.forEach((t, j) => { if (isCond(t)) { tot++; if (cur.s[gStart + j] === 2) got++; } });
+  }
+  return {tot, got};
 }
 
 /* ===== 문제 고르기 ===== */
@@ -111,10 +155,12 @@ function drawPick(){
   $("#editBtn").hidden = $("#dupBtn").hidden = !has;
   $("#ptitle").innerHTML = !has ? "문제가 없어요. ‘+ 새 문제’로 만들어 주세요."
     : esc(P.short) + (P.edited ? ' <span class="tag">항목 수정함</span>' : "") + (P.kind === "custom" ? ' <span class="tag">이 기기에만 저장</span>' : "");
+  const hasOX = has && P.groups.some(g => g.mode !== "check");
+  $("#legend").hidden = !hasOX;
 }
 function choose(id, force){
   if (id === cur.p) return true;
-  if (!force && cur.s.some(v => v >= 0) && !confirm("다른 문제로 바꾸면 지금 채점이 지워져요. 바꿀까요?")) return false;
+  if (!force && dirty() && !confirm("다른 문제로 바꾸면 지금 채점이 지워져요. 바꿀까요?")) return false;
   const w = cur.who, b = cur.by;
   cur = blank(id); cur.who = w; cur.by = b; $("#overall").value = "";
   render(); drawPick();
@@ -132,8 +178,26 @@ function render(){
   let idx = 0, html = "";
   const P = BYID[cur.p];
   if (P) P.groups.forEach((g, gi) => {
-    const nc = g.items.filter(isCond).length;
-    html += `<div class="card"><h2>${esc(g.name)}<span class="count">${g.items.length}항목</span>${nc ? `<span class="cond" data-cg="${gi}">조건 0/${nc}</span>` : ""}</h2>`;
+    const nc = condCount(g, idx).tot;
+    const badge = nc ? `<span class="cond" data-cg="${gi}">조건 0/${nc}</span>` : "";
+    if (g.mode === "check") {
+      html += `<div class="card cg"><h2>${esc(g.name)}${badge}</h2>`;
+      g.items.forEach(line => {
+        const r = parseLine(line);
+        if (r.kind === "text") {
+          const k = tkey(g, r);
+          html += `<div class="ckrow"><div class="cklabel">${esc(r.label)}</div><textarea class="cktext" rows="1" data-k="${esc(k)}" placeholder="${esc(TEXT_PH[r.label] || "")}" aria-label="${esc(r.label)}">${esc(cur.tx[k] || "")}</textarea></div>`;
+          return;
+        }
+        html += `<div class="ckrow ${r.label ? "" : "one"}">${r.label ? `<div class="cklabel">${esc(r.label)}</div>` : ""}<div class="ckopts">` +
+          r.opts.map(o => { const k = okey(g, r, o);
+            return `<label class="ck ${o.bad ? "bad" : o.good ? "good" : ""}"><input type="checkbox" data-k="${esc(k)}" ${cur.ck[k] ? "checked" : ""}><span>${esc(o.t)}</span></label>`; }).join("") +
+          `</div></div>`;
+      });
+      html += `</div>`;
+      return;
+    }
+    html += `<div class="card"><h2>${esc(g.name)}<span class="count">${g.items.length}항목</span>${badge}</h2>`;
     g.items.forEach(t => {
       const i = idx++, v = cur.s[i];
       html += `<div class="item ${cur.m[i]?"open":""}" data-i="${i}">
@@ -144,8 +208,10 @@ function render(){
     html += `</div>`;
   });
   $("#sheet").innerHTML = html;
+  $("#sheet").querySelectorAll(".cktext").forEach(grow);
   summary();
 }
+function grow(ta){ ta.style.height = "auto"; ta.style.height = Math.max(38, ta.scrollHeight + 2) + "px"; }
 $("#sheet").addEventListener("click", e => {
   const item = e.target.closest(".item"); if (!item) return;
   const i = +item.dataset.i;
@@ -157,37 +223,82 @@ $("#sheet").addEventListener("click", e => {
   }
   if (e.target.closest(".memobtn")) item.classList.toggle("open");
 });
+$("#sheet").addEventListener("change", e => {
+  const c = e.target;
+  if (c.type !== "checkbox" || !c.dataset.k) return;
+  if (c.checked) cur.ck[c.dataset.k] = true; else delete cur.ck[c.dataset.k];
+  summary();
+});
 $("#sheet").addEventListener("input", e => {
+  if (e.target.classList.contains("cktext")) { cur.tx[e.target.dataset.k] = e.target.value; grow(e.target); summary(); return; }
   const item = e.target.closest(".item"); if (!item) return;
   cur.m[+item.dataset.i] = e.target.value; summary();
 });
 
 function summary(){
+  const P = BYID[cur.p];
   const items = flatItems(cur.p);
   const d = new Date();
-  $("#meta").textContent = `${BYID[cur.p] ? BYID[cur.p].title : "-"} · 실연자 ${cur.who||"-"} · 채점자 ${cur.by||"-"} · ${d.getMonth()+1}월 ${d.getDate()}일`;
-  const scored = cur.s.filter(v => v===2 || v===0);
-  const pct = scored.length ? Math.round(scored.filter(v => v===2).length / scored.length * 100) : 0;
-  $("#pct").textContent = pct + "%";
-  $("#barfill").style.width = pct + "%";
-  $("#done").textContent = `${cur.s.filter(v=>v>=0).length} / ${items.length} 항목 체크 · 모르겠음 ${cur.s.filter(v=>v===1).length}개`;
+  $("#meta").textContent = `${P ? P.title : "-"} · 실연자 ${cur.who||"-"} · 채점자 ${cur.by||"-"} · ${d.getMonth()+1}월 ${d.getDate()}일`;
+
+  // 묶음별 조건 채움/전체 + 체크박스 묶음 요약
+  const conds = [], cres = [];
+  let k = 0, cTot = 0, cGot = 0, nChecked = 0;
+  if (P) P.groups.forEach((g, gi) => {
+    const start = k;
+    if (g.mode !== "check") k += g.items.length;
+    const {tot, got} = condCount(g, start);
+    cTot += tot; cGot += got;
+    const el = document.querySelector(`#sheet .cond[data-cg="${gi}"]`);
+    if (el) { el.textContent = `조건 ${got}/${tot}`; el.classList.toggle("full", tot > 0 && got === tot); }
+    if (g.mode !== "check") { if (tot) conds.push({name:g.name, got, tot}); return; }
+
+    let time = "", touched = false;
+    const missed = [], lines = [];
+    g.items.forEach(line => {
+      const r = parseLine(line);
+      if (r.kind === "text") {
+        const v = (cur.tx[tkey(g, r)] || "").trim(); if (!v) return;
+        touched = true;
+        if (r.label === "시간") time = v;
+        else lines.push(`<div class="cr-line"><span class="cr-l">${esc(r.label)}</span>${esc(v)}</div>`);
+        return;
+      }
+      const on = r.opts.filter(o => cur.ck[okey(g, r, o)]);
+      nChecked += on.length; if (on.length) touched = true;
+      if (r.cond) { r.opts.forEach(o => { if (!cur.ck[okey(g, r, o)]) missed.push(o.t); }); return; }
+      if (on.length) lines.push(`<div class="cr-line">${r.label ? `<span class="cr-l">${esc(r.label)}</span>` : ""}${on.map(o => `<span class="cr-ck ${o.bad ? "bad" : o.good ? "good" : ""}">✓ ${esc(o.t)}</span>`).join("")}</div>`);
+    });
+    if (!tot && !touched) return;
+    cres.push(`<div class="cres"><div class="cr-h"><b>${esc(g.name)}</b>` +
+      (tot ? `<span class="cr-c ${got === tot ? "full" : ""}">조건 ${got}/${tot}</span>` : "") +
+      (time ? `<span class="cr-t">${esc(time)}</span>` : "") + `</div>` +
+      (touched && missed.length ? `<div class="cr-line cr-miss"><span class="cr-l">못 채운 조건</span>${missed.map(esc).join(", ")}</div>` : "") +
+      lines.join("") + `</div>`);
+  });
+
+  // 위쪽 큰 숫자: O/X 항목이 있으면 점수(%), 체크박스만 있으면 조건 채움/전체
+  if (items.length || !cTot) {
+    const scored = cur.s.filter(v => v===2 || v===0);
+    const pct = scored.length ? Math.round(scored.filter(v => v===2).length / scored.length * 100) : 0;
+    $("#pct").textContent = pct + "%";
+    $("#barfill").style.width = pct + "%";
+    $("#done").textContent = items.length
+      ? `${cur.s.filter(v=>v>=0).length} / ${items.length} 항목 체크 · 모르겠음 ${cur.s.filter(v=>v===1).length}개`
+      : `체크 ${nChecked}개`;
+  } else {
+    $("#pct").textContent = `${cGot}/${cTot}`;
+    $("#barfill").style.width = Math.round(cGot / cTot * 100) + "%";
+    $("#done").textContent = `조건 ${cGot} / ${cTot} 채움 · 체크 ${nChecked}개`;
+  }
+
   const row = (it,i,cls,ch) => `<li><span class="dot ${cls}">${ch}</span> ${esc(it.t)}${cur.m[i]?`<div class="note">${esc(cur.m[i])}</div>`:""}</li>`;
   const xs = items.map((it,i) => cur.s[i]===0 ? row(it,i,"d0","X") : "").join("");
   const qs = items.map((it,i) => cur.s[i]===1 ? row(it,i,"d1","?") : "").join("");
   const ms = items.map((it,i) => (cur.s[i]===2||cur.s[i]===-1)&&cur.m[i] ? row(it,i,cur.s[i]===2?"d2":"dn",cur.s[i]===2?"O":"–") : "").join("");
-  // 묶음별 조건 채움/전체 (제목 옆 표시 + 결과 카드)
-  const conds = [];
-  let k = 0;
-  if (BYID[cur.p]) BYID[cur.p].groups.forEach((g, gi) => {
-    let tot = 0, got = 0;
-    g.items.forEach(t => { const i = k++; if (isCond(t)) { tot++; if (cur.s[i] === 2) got++; } });
-    if (!tot) return;
-    conds.push({name:g.name, got, tot});
-    const el = document.querySelector(`#sheet .cond[data-cg="${gi}"]`);
-    if (el) { el.textContent = `조건 ${got}/${tot}`; el.classList.toggle("full", got === tot); }
-  });
   const cs = conds.map(c => `<li><span>${esc(c.name)}</span><b class="${c.got===c.tot?"full":""}">${c.got}/${c.tot}</b></li>`).join("");
   $("#missbox").innerHTML =
+    (cres.length?`<p class="note" style="margin:10px 0 0">문항별 평가</p>${cres.join("")}`:"")+
     (cs?`<p class="note" style="margin:10px 0 0">문항별 조건 (채움/전체)</p><ul class="condsum">${cs}</ul>`:"")+
     (xs?`<p class="note" style="margin:10px 0 0">놓친 조건</p><ul class="miss">${xs}</ul>`:"")+
     (qs?`<p class="note" style="margin:10px 0 0">더 분명하게 보여 줄 것</p><ul class="miss">${qs}</ul>`:"")+
@@ -226,16 +337,17 @@ $("#reset").onclick = () => {
 
 /* ===== 문제 편집 창 ===== */
 let ed = null; // {mode, kind:'custom'|'base', id, snap}
-const lines = text => String(text || "").split(/\r?\n/).map(s => str(s, 300)).filter(Boolean);
+const lines = text => String(text || "").split(/\r?\n/).map(s => str(s, 400)).filter(Boolean);
+const cloneGroups = gs => gs.map(g => ({name:g.name, items:g.items.slice(), mode:g.mode}));
 
 function openEditor(opt){
   let kind, id = null, label = "", name = "", groups;
   if (opt.mode === "new") {
     kind = "custom";
-    groups = [{name:"수업 조건", items:[]}, {name:"학생 특성 반영", items:[]}, {name:"수업 전반", items:TEMPLATE_COMMON.slice()}];
+    groups = [{name:"수업 조건", items:[], mode:"ox"}, {name:"학생 특성 반영", items:[], mode:"ox"}, {name:"수업 전반", items:TEMPLATE_COMMON.slice(), mode:"ox"}];
   } else {
     const P = BYID[opt.id];
-    groups = P.groups.map(g => ({name:g.name, items:g.items.slice()}));
+    groups = cloneGroups(P.groups);
     if (opt.mode === "dup") { kind = "custom"; name = P.name; label = P.label ? P.label + " 복사" : ""; }
     else { kind = P.kind; id = P.id; label = P.label; name = P.name; }
   }
@@ -245,7 +357,7 @@ function openEditor(opt){
   $("#edNote").textContent = kind === "base"
     ? "사이트 기본 문제예요. 여기서 고친 내용은 이 기기에만 저장되고, 언제든 ‘원본으로 되돌리기’를 할 수 있어요."
     : "새로 만든 문제는 이 기기에만 저장돼요. 다른 기기나 스터디원과 나누려면 아래 ‘파일로 내보내기’를 쓰세요.";
-  drawGroups(groups.map(g => ({name:g.name, text:g.items.join("\n")})));
+  drawGroups(groups.map(g => ({name:g.name, text:g.items.join("\n"), mode:g.mode})));
   $("#edDelete").hidden = !(kind === "custom" && id);
   $("#edRevert").hidden = !(kind === "base" && store.overrides[id]);
   ed.snap = JSON.stringify(collect());
@@ -260,25 +372,35 @@ function drawGroups(gs){
     <div class="eg" data-k="${i}">
       <div class="eg-top">
         <input type="text" class="eg-name" value="${esc(g.name)}" placeholder="묶음 이름" maxlength="60" aria-label="묶음 이름">
-        <span class="eg-cnt">${lines(g.text).length}항목</span>
+        <select class="eg-mode" aria-label="채점 방식">
+          <option value="ox" ${g.mode !== "check" ? "selected" : ""}>O/X</option>
+          <option value="check" ${g.mode === "check" ? "selected" : ""}>체크박스</option>
+        </select>
+        <span class="eg-cnt">${lines(g.text).length}줄</span>
         <button class="ib" data-act="up" title="위로" aria-label="위로" ${i===0?"disabled":""}>↑</button>
         <button class="ib" data-act="down" title="아래로" aria-label="아래로" ${i===gs.length-1?"disabled":""}>↓</button>
         <button class="ib" data-act="del" title="묶음 삭제" aria-label="묶음 삭제">삭제</button>
       </div>
-      <textarea aria-label="항목 (한 줄에 하나)" placeholder="한 줄에 한 항목">${esc(g.text)}</textarea>
+      <textarea aria-label="항목 (한 줄에 하나)" placeholder="${g.mode === "check" ? "예: 평가: 가지수 | 근거 | 구체성\n시간:" : "한 줄에 한 항목"}">${esc(g.text)}</textarea>
     </div>`).join("");
   $("#edGroups").querySelectorAll("textarea").forEach(autosize);
 }
 function collect(){
   return {
     label: $("#edLabel").value, name: $("#edName").value,
-    groups: [...$("#edGroups").querySelectorAll(".eg")].map(el => ({name: el.querySelector(".eg-name").value, text: el.querySelector("textarea").value}))
+    groups: [...$("#edGroups").querySelectorAll(".eg")].map(el => ({
+      name: el.querySelector(".eg-name").value, text: el.querySelector("textarea").value, mode: el.querySelector(".eg-mode").value
+    }))
   };
 }
 $("#edGroups").addEventListener("input", e => {
   if (e.target.tagName !== "TEXTAREA") return;
   autosize(e.target);
-  e.target.closest(".eg").querySelector(".eg-cnt").textContent = lines(e.target.value).length + "항목";
+  e.target.closest(".eg").querySelector(".eg-cnt").textContent = lines(e.target.value).length + "줄";
+});
+$("#edGroups").addEventListener("change", e => {
+  if (!e.target.classList.contains("eg-mode")) return;
+  e.target.closest(".eg").querySelector("textarea").placeholder = e.target.value === "check" ? "예: 평가: 가지수 | 근거 | 구체성\n시간:" : "한 줄에 한 항목";
 });
 $("#edGroups").addEventListener("click", e => {
   const b = e.target.closest(".ib"); if (!b) return;
@@ -287,13 +409,13 @@ $("#edGroups").addEventListener("click", e => {
   else if (act === "down" && i < gs.length - 1) [gs[i+1], gs[i]] = [gs[i], gs[i+1]];
   else if (act === "del") {
     const n = lines(gs[i].text).length;
-    if (n && !confirm(`‘${gs[i].name || "이름 없는 묶음"}’ 묶음과 항목 ${n}개를 지울까요?`)) return;
+    if (n && !confirm(`‘${gs[i].name || "이름 없는 묶음"}’ 묶음과 ${n}줄을 지울까요?`)) return;
     gs.splice(i, 1);
   } else return;
   drawGroups(gs);
 });
 $("#edAddGroup").onclick = () => {
-  const gs = collect().groups; gs.push({name:"", text:""}); drawGroups(gs);
+  const gs = collect().groups; gs.push({name:"", text:"", mode:"ox"}); drawGroups(gs);
   const last = $("#edGroups").lastElementChild; last.scrollIntoView({block:"nearest"}); last.querySelector(".eg-name").focus();
 };
 function closeEditor(force){
@@ -315,7 +437,7 @@ function refreshAfterChange(changedId){
 
 $("#edSave").onclick = () => {
   const d = collect();
-  const groups = d.groups.map(g => ({name: str(g.name, 60) || "묶음", items: lines(g.text)})).filter(g => g.items.length);
+  const groups = d.groups.map(g => ({name: str(g.name, 60) || "묶음", items: lines(g.text), mode: g.mode === "check" ? "check" : "ox"})).filter(g => g.items.length);
   if (!groups.length) { toast("항목을 하나 이상 써 주세요"); return; }
   const label = str(d.label, 30), name = str(d.name, 160);
   if (!label && !name) { toast("버튼 이름이나 문제 이름을 써 주세요"); $("#edLabel").focus(); return; }

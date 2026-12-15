@@ -116,3 +116,40 @@ h2 .cond.full{color:var(--ok);background:var(--ok-soft);border-color:transparent
 .condsum li:last-child{border-bottom:0}
 .condsum b{color:var(--no);white-space:nowrap}
 .condsum b.full{color:var(--ok)}
+
+/* ===== 추가: 체크박스 묶음 ===== */
+.ckrow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.cg h2 + .ckrow{border-top:0;padding-top:2px}
+.cklabel{flex:0 0 5.2em;font-size:13px;font-weight:700;color:var(--sub);padding-top:7px}
+.ckopts{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.ck{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:14px;line-height:1.35;cursor:pointer;background:var(--card);user-select:none;-webkit-tap-highlight-color:transparent}
+.ck input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.ck span{display:inline-flex;align-items:center}
+.ck span::before{content:"";flex:0 0 auto;width:16px;height:16px;margin-right:7px;border:1.5px solid var(--sub);border-radius:4px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1;color:#fff}
+.ck input:checked + span::before{content:"✓";background:var(--accent);border-color:var(--accent)}
+.ck.good input:checked + span::before{background:var(--ok);border-color:var(--ok)}
+.ck.bad input:checked + span::before{background:var(--no);border-color:var(--no)}
+.ck:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.ck.good:has(input:checked){border-color:var(--ok);background:var(--ok-soft)}
+.ck.bad:has(input:checked){border-color:var(--no);background:var(--no-soft)}
+.ck input:focus-visible + span{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+.cktext{flex:1;min-height:38px;padding:7px 10px;resize:vertical}
+.ckrow.one .ckopts{margin-left:0}
+.eg-mode{font:inherit;font-size:13px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:0 6px}
+/* 결과 카드: 문항별 평가 */
+.cres{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+.cr-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.cr-c{font-size:12px;font-weight:700;color:var(--no)}
+.cr-c.full{color:var(--ok)}
+.cr-t{font-size:12px;color:var(--sub)}
+.cr-line{font-size:13.5px;margin-top:6px;line-height:1.6}
+.cr-l{color:var(--sub);font-weight:700;margin-right:6px}
+.cr-ck{display:inline-block;margin-right:8px}
+.cr-ck.good{color:var(--ok)}
+.cr-ck.bad{color:var(--no)}
+.cr-line.cr-miss{color:var(--no)}
+@media (max-width:520px){
+  .ckrow{flex-direction:column;gap:6px}
+  .cklabel{padding-top:0;flex:none}
+  .cktext{width:100%}
+}
