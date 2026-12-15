@@ -1,30 +1,24 @@
-/* 수업실연 스터디 채점표 (개인용)
+/* 수업실연 스터디 채점표
    - 채점 화면과 결과 이미지는 원본(moduefe-apps/haeinmanse)의 로직을 그대로 따름
-   - 바뀐 점: 초등특수만 보이기, '스터디' 묶음에 내 문제 추가·수정·삭제, 기출 항목 수정(원본 되돌리기 가능),
-     내 문제를 브라우저에 저장하고 파일로 내보내기·가져오기
-   문제 데이터(LIST, COMMON_CHO 등)는 js/problems.js 에서 옵니다. */
+   - 문제: js/study-problems.js 의 스터디 기본 문제(모든 기기 공통) + 이 기기에서 만든 문제
+   - 기본 문제 항목 수정(되돌리기 가능), 새 문제 만들기·복제·삭제, 파일로 내보내기·가져오기 */
 (() => {
 "use strict";
 
 const $ = s => document.querySelector(s);
 function esc(s){ return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2600); }
+const titleOf = (label, name) => label && name ? `${label} · ${name}` : (label || name);
 
-/* ===== 원본 기출 데이터: 초등특수만 ===== */
-const REG = {p:"평가원",s:"서울",d:"대구",c:"충북",g:"경기",j:"세종",i:"인천"};
-const STUDY = "스터디";
-const REG_ORDER = ["평가원","서울","대구","충북","경기","세종","인천","모의고사",STUDY];
-const BASE = LIST.filter(x => x.id[0] === "c").map(x => {
-  const o = {id:x.id, title:x.title, groups:x.groups.map(([name, items]) => ({name, items:items.slice()}))};
-  if (x.id[1] === "m") { o.reg = "모의고사"; o.yr = x.id[2] + "회"; }
-  else { o.reg = REG[x.id[3]] || "기타"; o.yr = "20" + x.id.slice(1, 3); }
-  return o;
-});
+/* ===== 스터디 기본 문제 (js/study-problems.js) ===== */
+const BASE = (typeof STUDY_LIST !== "undefined" && Array.isArray(STUDY_LIST) ? STUDY_LIST : []).map(x => ({
+  id: x.id, label: x.label || "", name: x.name || "",
+  groups: x.groups.map(([name, items]) => ({name, items: items.slice()}))
+}));
 const BASE_BY_ID = Object.fromEntries(BASE.map(b => [b.id, b]));
-const COMMON_ITEMS = (typeof COMMON_CHO !== "undefined" && Array.isArray(COMMON_CHO[1])) ? COMMON_CHO[1].slice() : [];
-const baseShort = title => title.replace(/^(모의고사 \d회|\d{4} \S+) · /, "");
+const TEMPLATE_COMMON = (typeof COMMON_ITEMS !== "undefined" && Array.isArray(COMMON_ITEMS)) ? COMMON_ITEMS.slice() : [];
 
-/* ===== 내 문제 저장소 (브라우저 localStorage) ===== */
+/* ===== 이 기기에 저장 (localStorage) ===== */
 const KEY = "suupGrader.mine.v1";
 const str = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const newId = () => "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -51,9 +45,11 @@ function normalize(o){
   });
   const ov = (o.overrides && typeof o.overrides === "object") ? o.overrides : {};
   Object.keys(ov).forEach(id => {
-    if (!BASE_BY_ID[id] || !ov[id]) return;
+    const b = BASE_BY_ID[id]; if (!b || !ov[id]) return;   // 없어진 문제(예: 예전 기출)의 수정본은 버림
     const groups = cleanGroups(ov[id].groups); if (!groups) return;
-    st.overrides[id] = {title: str(ov[id].title, 160) || BASE_BY_ID[id].title, groups, updated: +ov[id].updated || Date.now()};
+    let label = str(ov[id].label, 30), name = str(ov[id].name, 160);
+    if (!label && !name) { label = b.label; name = b.name; }
+    st.overrides[id] = {label, name, groups, updated: +ov[id].updated || Date.now()};
   });
   return st;
 }
@@ -62,7 +58,7 @@ function loadStore(){
   try {
     localStorage.removeItem("pp_draft"); localStorage.removeItem("pp_inbox"); // 원본 예전 버전이 남긴 기록
     const raw = localStorage.getItem(KEY);
-    return raw ? normalize(JSON.parse(raw)) : normalize(null);
+    return normalize(raw ? JSON.parse(raw) : null);
   } catch (e) { storageOk = false; return normalize(null); }
 }
 function persist(){
@@ -72,29 +68,26 @@ function persist(){
 }
 let store = loadStore();
 
-/* ===== 화면에 쓰는 문제 목록 = 기출(수정 반영) + 스터디 ===== */
+/* ===== 화면에 쓰는 문제 목록 = 기본 문제(수정 반영) + 이 기기에서 만든 문제 ===== */
 let ALL = [], BYID = {};
 function rebuild(){
   const base = BASE.map(b => {
     const ov = store.overrides[b.id];
-    const p = ov ? {...b, title:ov.title, groups:ov.groups, edited:true} : {...b};
-    p.kind = "base"; p.short = baseShort(p.title);
-    return p;
+    const label = ov ? ov.label : b.label, name = ov ? ov.name : b.name;
+    return {id:b.id, kind:"base", edited:!!ov, label, name, title:titleOf(label, name), short:name || label, groups: ov ? ov.groups : b.groups};
   });
   const mine = store.custom.map(c => ({
-    id:c.id, kind:"custom", reg:STUDY, yr: c.label || c.name,
-    title: c.label && c.name ? `${c.label} · ${c.name}` : (c.label || c.name),
-    short: c.name || c.label, groups:c.groups
+    id:c.id, kind:"custom", label:c.label, name:c.name, title:titleOf(c.label, c.name), short:c.name || c.label, groups:c.groups
   }));
   ALL = base.concat(mine);
   BYID = Object.fromEntries(ALL.map(p => [p.id, p]));
 }
 rebuild();
 
-/* ===== 채점 상태 (원본과 같음: 기록은 저장하지 않음) ===== */
-function flatItems(pid){ const out=[]; BYID[pid].groups.forEach(g=>g.items.forEach(t=>out.push({g:g.name, t}))); return out; }
+/* ===== 채점 상태 (원본과 같음: 채점 기록은 저장하지 않음) ===== */
+function flatItems(pid){ const out=[]; if (BYID[pid]) BYID[pid].groups.forEach(g=>g.items.forEach(t=>out.push({g:g.name, t}))); return out; }
 function blank(pid){ const n = flatItems(pid).length; return {p:pid, who:"", by:"", s:Array(n).fill(-1), m:Array(n).fill(""), o:""}; }
-let cur = blank(ALL[0].id);
+let cur = blank(ALL.length ? ALL[0].id : null);
 
 /* 문제 항목이 바뀌어도, 글자가 같은 항목은 채점·메모를 그대로 살림 */
 function remapScores(oldFlat){
@@ -105,26 +98,18 @@ function remapScores(oldFlat){
   cur.m = nf.map(it => keep.has(it.t) ? keep.get(it.t).m : "");
 }
 
-/* ===== 문제 고르기: 지역 → 연도(스터디는 버튼 이름) ===== */
-function chips(el, list, onKey, fn){
-  el.innerHTML = list.map(v =>
-    `<button class="chip ${v.key===onKey?"on":""} ${v.cls||""}" title="${esc(v.title||v.label)}">${esc(v.label)}${v.mark?'<i class="dotmark" aria-label="수정함"></i>':""}</button>`
-  ).join("");
-  [...el.children].forEach((b, i) => b.onclick = () => fn(list[i].key));
-}
+/* ===== 문제 고르기 ===== */
 function drawPick(){
   const P = BYID[cur.p];
-  const regs = REG_ORDER.filter(r => r === STUDY || ALL.some(x => x.reg === r));
-  chips($("#cReg"), regs.map(r => ({label:r, key:r, cls: r===STUDY ? "study" : ""})), P.reg, r => {
-    if (r === P.reg) return;
-    const first = ALL.find(x => x.reg === r);
-    if (first) choose(first.id);
-    else openEditor({mode:"new"});
-  });
-  const yrs = ALL.filter(x => x.reg === P.reg);
-  chips($("#cYear"), yrs.map(x => ({label:x.yr, key:x.id, mark:x.edited, title:x.title})), P.id, id => choose(id));
-  $("#ptitle").innerHTML = esc(P.short) + (P.edited ? ' <span class="tag">항목 수정함</span>' : "");
-  $("#mailWrap").hidden = P.kind !== "base";
+  const el = $("#cList");
+  el.innerHTML = ALL.map(x =>
+    `<button class="chip ${x.id===cur.p?"on":""} ${x.kind==="custom"?"local":""}" title="${esc(x.title)}${x.kind==="custom"?" (이 기기에만 저장)":""}">${esc(x.label || x.name)}${x.edited?'<i class="dotmark" aria-label="수정함"></i>':""}</button>`
+  ).join("");
+  [...el.children].forEach((b, i) => b.onclick = () => choose(ALL[i].id));
+  const has = !!P;
+  $("#editBtn").hidden = $("#dupBtn").hidden = !has;
+  $("#ptitle").innerHTML = !has ? "문제가 없어요. ‘+ 새 문제’로 만들어 주세요."
+    : esc(P.short) + (P.edited ? ' <span class="tag">항목 수정함</span>' : "") + (P.kind === "custom" ? ' <span class="tag">이 기기에만 저장</span>' : "");
 }
 function choose(id, force){
   if (id === cur.p) return true;
@@ -144,7 +129,8 @@ const PEN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke=
 /* ===== 채점 화면 ===== */
 function render(){
   let idx = 0, html = "";
-  BYID[cur.p].groups.forEach(g => {
+  const P = BYID[cur.p];
+  if (P) P.groups.forEach(g => {
     html += `<div class="card"><h2>${esc(g.name)}<span class="count">${g.items.length}항목</span></h2>`;
     g.items.forEach(t => {
       const i = idx++, v = cur.s[i];
@@ -177,7 +163,7 @@ $("#sheet").addEventListener("input", e => {
 function summary(){
   const items = flatItems(cur.p);
   const d = new Date();
-  $("#meta").textContent = `${BYID[cur.p].title} · 실연자 ${cur.who||"-"} · 채점자 ${cur.by||"-"} · ${d.getMonth()+1}월 ${d.getDate()}일`;
+  $("#meta").textContent = `${BYID[cur.p] ? BYID[cur.p].title : "-"} · 실연자 ${cur.who||"-"} · 채점자 ${cur.by||"-"} · ${d.getMonth()+1}월 ${d.getDate()}일`;
   const scored = cur.s.filter(v => v===2 || v===0);
   const pct = scored.length ? Math.round(scored.filter(v => v===2).length / scored.length * 100) : 0;
   $("#pct").textContent = pct + "%";
@@ -222,10 +208,6 @@ $("#reset").onclick = () => {
     const b = cur.by; cur = blank(cur.p); cur.by = b; $("#who").value = ""; $("#overall").value = ""; render();
   }
 };
-$("#mail").onclick = () => {
-  const t = BYID[cur.p].title;
-  $("#mail").href = `mailto:yeonjaaaa@naver.com?subject=${encodeURIComponent(`[채점표 수정 건의] ${t}`)}&body=${encodeURIComponent(`문제: ${t}\n고칠 항목:\n건의 내용:\n`)}`;
-};
 
 /* ===== 문제 편집 창 ===== */
 let ed = null; // {mode, kind:'custom'|'base', id, snap}
@@ -235,21 +217,19 @@ function openEditor(opt){
   let kind, id = null, label = "", name = "", groups;
   if (opt.mode === "new") {
     kind = "custom";
-    groups = [{name:"문제 조건", items:[]}, {name:"학생 특성 반영", items:[]}, {name:"수업 전반", items:COMMON_ITEMS.slice()}];
+    groups = [{name:"수업 조건", items:[]}, {name:"학생 특성 반영", items:[]}, {name:"수업 전반", items:TEMPLATE_COMMON.slice()}];
   } else {
     const P = BYID[opt.id];
     groups = P.groups.map(g => ({name:g.name, items:g.items.slice()}));
-    if (opt.mode === "dup") { kind = "custom"; name = P.short; }
-    else if (P.kind === "custom") { kind = "custom"; id = P.id; const c = store.custom.find(x => x.id === id); label = c.label; name = c.name; }
-    else { kind = "base"; id = P.id; name = P.title; }
+    if (opt.mode === "dup") { kind = "custom"; name = P.name; label = P.label ? P.label + " 복사" : ""; }
+    else { kind = P.kind; id = P.id; label = P.label; name = P.name; }
   }
   ed = {mode:opt.mode, kind, id};
-  $("#edTitle").textContent = opt.mode === "new" ? "새 문제 만들기" : opt.mode === "dup" ? "복제해서 새 문제" : kind === "base" ? "기출 항목 수정" : "스터디 문제 수정";
-  $("#edLabelWrap").hidden = kind !== "custom";
+  $("#edTitle").textContent = opt.mode === "new" ? "새 문제 만들기" : opt.mode === "dup" ? "복제해서 새 문제" : kind === "base" ? "스터디 기본 문제 항목 수정" : "문제 수정";
   $("#edLabel").value = label; $("#edName").value = name;
   $("#edNote").textContent = kind === "base"
-    ? "원본 데이터는 그대로 두고, 고친 내용만 이 브라우저에 따로 저장돼요. 언제든 ‘원본으로 되돌리기’를 할 수 있어요."
-    : "‘스터디’ 묶음에 버튼 이름으로 보여요. 결과 이미지에는 ‘버튼 이름 · 문제 이름’으로 나와요.";
+    ? "사이트 기본 문제예요. 여기서 고친 내용은 이 기기에만 저장되고, 언제든 ‘원본으로 되돌리기’를 할 수 있어요."
+    : "새로 만든 문제는 이 기기에만 저장돼요. 다른 기기나 스터디원과 나누려면 아래 ‘파일로 내보내기’를 쓰세요.";
   drawGroups(groups.map(g => ({name:g.name, text:g.items.join("\n")})));
   $("#edDelete").hidden = !(kind === "custom" && id);
   $("#edRevert").hidden = !(kind === "base" && store.overrides[id]);
@@ -257,7 +237,7 @@ function openEditor(opt){
   $("#editor").hidden = false; document.body.classList.add("noscroll");
   $("#edGroups").querySelectorAll("textarea").forEach(autosize); // 보이는 상태에서 높이 계산
   $("#editor .ed-body").scrollTop = 0;
-  setTimeout(() => (kind === "custom" ? $("#edLabel") : $("#edName")).focus(), 0);
+  setTimeout(() => $("#edLabel").focus(), 0);
 }
 function autosize(ta){ ta.style.height = "auto"; ta.style.height = Math.max(72, ta.scrollHeight + 2) + "px"; }
 function drawGroups(gs){
@@ -323,24 +303,25 @@ $("#edSave").onclick = () => {
   const groups = d.groups.map(g => ({name: str(g.name, 60) || "묶음", items: lines(g.text)})).filter(g => g.items.length);
   if (!groups.length) { toast("항목을 하나 이상 써 주세요"); return; }
   const label = str(d.label, 30), name = str(d.name, 160);
+  if (!label && !name) { toast("버튼 이름이나 문제 이름을 써 주세요"); $("#edLabel").focus(); return; }
   if (ed.kind === "base") {
-    store.overrides[ed.id] = {title: name || BASE_BY_ID[ed.id].title, groups, updated: Date.now()};
+    store.overrides[ed.id] = {label, name, groups, updated: Date.now()};
     persist(); const id = ed.id; closeEditor(true); refreshAfterChange(id);
-    toast("기출 항목을 고쳤어요");
+    toast("항목을 고쳤어요 (이 기기에 저장)");
     return;
   }
-  if (!label && !name) { toast("버튼 이름이나 문제 이름을 써 주세요"); $("#edLabel").focus(); return; }
   if (ed.id) {
     const c = store.custom.find(x => x.id === ed.id);
     Object.assign(c, {label, name, groups, updated: Date.now()});
     persist(); const id = ed.id; closeEditor(true); refreshAfterChange(id);
-    toast("스터디 문제를 고쳤어요");
+    toast("문제를 고쳤어요");
   } else {
     const id = newId();
     store.custom.push({id, label, name, groups, updated: Date.now()});
     persist(); closeEditor(true); rebuild(); drawMine();
-    if (choose(id)) toast("새 문제를 만들었어요");
-    else { drawPick(); toast(`저장했어요. ‘${STUDY} › ${label || name}’에서 찾을 수 있어요`); }
+    if (!cur.p) { cur = blank(id); render(); drawPick(); toast("새 문제를 만들었어요"); }
+    else if (choose(id)) toast("새 문제를 만들었어요");
+    else { drawPick(); toast(`저장했어요. ‘${label || name}’ 버튼에서 찾을 수 있어요`); }
   }
 };
 $("#edDelete").onclick = () => {
@@ -350,28 +331,27 @@ $("#edDelete").onclick = () => {
   store.custom = store.custom.filter(x => x.id !== id);
   persist(); closeEditor(true); rebuild();
   if (cur.p === id || !BYID[cur.p]) {
-    const next = ALL.find(x => x.reg === STUDY) || ALL[0];
-    const w = cur.who, b = cur.by; cur = blank(next.id); cur.who = w; cur.by = b; $("#overall").value = "";
+    const w = cur.who, b = cur.by; cur = blank(ALL.length ? ALL[0].id : null); cur.who = w; cur.by = b; $("#overall").value = "";
   }
   render(); drawPick(); drawMine();
   toast("문제를 지웠어요");
 };
 $("#edRevert").onclick = () => {
-  if (!confirm("고친 내용을 버리고 원본 항목으로 되돌릴까요?")) return;
+  if (!confirm("고친 내용을 버리고 원래 항목으로 되돌릴까요?")) return;
   const id = ed.id;
   delete store.overrides[id];
   persist(); closeEditor(true); refreshAfterChange(id);
-  toast("원본으로 되돌렸어요");
+  toast("원래 항목으로 되돌렸어요");
 };
 
-$("#editBtn").onclick = () => openEditor({mode:"edit", id:cur.p});
-$("#dupBtn").onclick = () => openEditor({mode:"dup", id:cur.p});
+$("#editBtn").onclick = () => cur.p && openEditor({mode:"edit", id:cur.p});
+$("#dupBtn").onclick = () => cur.p && openEditor({mode:"dup", id:cur.p});
 $("#newBtn").onclick = () => openEditor({mode:"new"});
 
 /* ===== 내 문제 관리: 내보내기 · 가져오기 ===== */
 function drawMine(){
   const n = store.custom.length, m = Object.keys(store.overrides).length;
-  $("#mineInfo").textContent = `스터디 문제 ${n}개 · 항목을 고친 기출 ${m}개` + (storageOk ? "" : " · 지금 이 브라우저에는 저장이 안 되고 있어요");
+  $("#mineInfo").textContent = `이 기기에서 만든 문제 ${n}개 · 항목을 고친 기본 문제 ${m}개` + (storageOk ? "" : " · 지금 이 브라우저에는 저장이 안 되고 있어요");
 }
 $("#exportBtn").onclick = () => {
   if (!store.custom.length && !Object.keys(store.overrides).length) { toast("내보낼 문제가 아직 없어요"); return; }
@@ -387,14 +367,12 @@ $("#importFile").onchange = async e => {
   let inc;
   try { inc = JSON.parse(await f.text()); } catch (err) { toast("채점표에서 내보낸 파일이 아니에요"); return; }
   if (!inc || (inc.app && inc.app !== "suup-grader")) { toast("채점표에서 내보낸 파일이 아니에요"); return; }
-  // id를 그대로 살려야 같은 문제를 덮어쓸 수 있으므로 기존 id 목록과 맞춰 봄
-  const keepIds = new Set((Array.isArray(inc.custom) ? inc.custom : []).map(p => p && p.id));
   const got = normalize(inc);
   const nc = got.custom.length, no = Object.keys(got.overrides).length;
   if (!nc && !no) { toast("가져올 문제가 없어요"); return; }
-  const same = got.custom.filter(p => keepIds.has(p.id) && store.custom.some(x => x.id === p.id)).length
+  const same = got.custom.filter(p => store.custom.some(x => x.id === p.id)).length
              + Object.keys(got.overrides).filter(id => store.overrides[id]).length;
-  if (!confirm(`스터디 문제 ${nc}개, 항목을 고친 기출 ${no}개를 가져올까요?` + (same ? `\n이미 있는 ${same}개는 가져온 내용으로 바뀌어요.` : ""))) return;
+  if (!confirm(`만든 문제 ${nc}개, 항목을 고친 기본 문제 ${no}개를 가져올까요?` + (same ? `\n이미 있는 ${same}개는 가져온 내용으로 바뀌어요.` : ""))) return;
   const oldFlat = flatItems(cur.p), curId = cur.p;
   got.custom.forEach(p => {
     const i = store.custom.findIndex(x => x.id === p.id);
@@ -402,9 +380,10 @@ $("#importFile").onchange = async e => {
   });
   Object.assign(store.overrides, got.overrides);
   persist(); rebuild();
-  if (BYID[curId]) remapScores(oldFlat);
+  if (!curId && ALL.length) cur = blank(ALL[0].id);
+  else if (BYID[curId]) remapScores(oldFlat);
   render(); drawPick(); drawMine();
-  toast(`가져왔어요 (스터디 ${nc}개 · 기출 수정 ${no}개)`);
+  toast(`가져왔어요 (만든 문제 ${nc}개 · 기본 문제 수정 ${no}개)`);
 };
 
 /* ===== 시작 ===== */

@@ -13,13 +13,12 @@
 <div class="wrap">
   <header>
     <h1>수업실연 스터디 채점표</h1>
-    <p>초등특수 2차 · 박해인 특수교육 채점표를 고쳐 쓰는 개인용</p>
+    <p>초등특수 2차 · 우리 스터디 수업실연 채점표</p>
   </header>
 
   <div class="card">
     <div class="pick">
-      <div class="chips" id="cReg"></div>
-      <div class="chips" id="cYear"></div>
+      <div class="chips" id="cList"></div>
       <div class="ptitle" id="ptitle"></div>
       <div class="tools">
         <button class="sbtn" id="editBtn">✎ 항목 수정</button>
@@ -62,11 +61,10 @@
       <button class="btn ghost" id="importBtn">파일 가져오기</button>
       <input type="file" id="importFile" accept=".json,application/json" hidden>
     </div>
-    <p class="note" style="margin:10px 0 0">스터디 문제와 기출 항목 수정은 이 브라우저에만 저장돼요. 내보낸 파일을 스터디원에게 보내면 그대로 가져올 수 있고, 브라우저 기록을 지우기 전 백업으로도 쓸 수 있어요.</p>
+    <p class="note" style="margin:10px 0 0">위쪽 스터디 기본 문제는 모든 기기에 똑같이 보여요. 여기서 새로 만든 문제(점선 버튼)와 항목 수정은 이 브라우저에만 저장돼요. 내보낸 파일을 스터디원에게 보내면 그대로 가져올 수 있고, 브라우저 기록을 지우기 전 백업으로도 쓸 수 있어요.</p>
   </div>
 
-  <p class="note fb">원본: <a href="https://moduefe-apps.github.io/haeinmanse/" target="_blank" rel="noopener">박해인 특수교육 수업실연 스터디 채점표</a>
-    <span id="mailWrap"><br>기출 채점 항목이 원고와 다르면 원작자에게 <a id="mail" href="mailto:yeonjaaaa@naver.com">수정 건의 메일 보내기</a></span></p>
+  <p class="note fb"><a href="https://moduefe-apps.github.io/haeinmanse/" target="_blank" rel="noopener">박해인 특수교육 수업실연 스터디 채점표</a>를 바탕으로 만들었어요.</p>
 </div>
 
 <!-- 문제 편집 창 -->
@@ -78,7 +76,7 @@
     </div>
     <div class="ed-body">
       <div class="row">
-        <label class="fld short" id="edLabelWrap">버튼 이름<input type="text" id="edLabel" maxlength="30" placeholder="예: 4주차"></label>
+        <label class="fld short" id="edLabelWrap">버튼 이름<input type="text" id="edLabel" maxlength="30" placeholder="예: 12.16"></label>
         <label class="fld">문제 이름<input type="text" id="edName" maxlength="160" placeholder="예: 국어 '급식 시간에 대화하기'"></label>
       </div>
       <p class="ed-note" id="edNote"></p>
@@ -97,8 +95,8 @@
 </div>
 <div class="toast" id="toast"></div>
 
-<!-- 원본 문제 데이터(자동 생성) → 앱 -->
-<script src="js/problems.js"></script>
+<!-- 스터디 문제 → 앱 -->
+<script src="js/study-problems.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

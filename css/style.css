@@ -70,9 +70,9 @@ td.c{text-align:center;white-space:nowrap}
 .tools{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .sbtn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:8px;padding:5px 11px;cursor:pointer}
 .sbtn:hover{color:var(--accent);border-color:var(--accent)}
-.chip.study{border-style:dashed}
-.chip.study.on{border-style:solid}
-#cYear .chip{max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.local{border-style:dashed}
+.chip.local.on{border-style:solid}
+#cList .chip{max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dotmark{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-left:6px;vertical-align:2px;opacity:.75}
 .btn.danger{border-color:var(--no);color:var(--no)}
 .mine h2{margin-bottom:4px}
