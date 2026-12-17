@@ -6,6 +6,7 @@
      · 체크박스 묶음: 한 줄이
          "라벨: 옵션 | 옵션"        체크박스 여러 개 (|| 뒤 옵션은 '아쉬움'으로 빨갛게)
          "라벨:"                    적는 칸 (예: 시간:, 피드백:)
+         "누적 시간:"               분·초 칸. 스톱워치 누적 시간을 적으면 앞 문항과의 차이로 그 문항 시간을 계산
          "그냥 글"                  체크박스 하나
    - '조건' 라벨 줄의 옵션, '조건 ·'으로 시작하는 항목은 묶음마다 채움/전체를 셈
    - 기본 문제 항목 수정(되돌리기 가능), 새 문제 만들기·복제·삭제, 파일로 내보내기·가져오기 */
@@ -18,13 +19,14 @@ function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("sh
 const titleOf = (label, name) => label && name ? `${label} · ${name}` : (label || name);
 const isCond = t => /^조건\s*·/.test(t);
 const SEP = "␟";
+const CUM = "누적 시간";  // 체크박스 묶음의 "누적 시간:" 줄 = 분·초 칸, 앞 문항과의 차이로 걸린 시간 계산
 
 /* ===== 체크박스 묶음의 한 줄 읽기 ===== */
 function parseLine(line){
   const m = String(line).match(/^([^:|]{1,30}):\s*(.*)$/);
   if (!m) return {kind:"one", label:"", opts:[{t:line, good:false, bad:false}], cond:isCond(line)};
   const label = m[1].trim(), rest = m[2].trim();
-  if (!rest) return {kind:"text", label};
+  if (!rest) return label === CUM ? {kind:"cum", label} : {kind:"text", label};
   const parts = rest.split("||");
   const split = s => (s || "").split("|").map(x => x.trim()).filter(Boolean);
   const two = parts.length > 1;
@@ -37,9 +39,38 @@ const okey = (g, r, o) => "C" + SEP + g.name + SEP + r.label + SEP + o.t;
 const tkey = (g, r) => "T" + SEP + g.name + SEP + r.label;
 const TEXT_PH = {"시간":"예: 4분 15초", "피드백":"짧게 메모"};
 
+/* ===== 누적 시간 (스톱워치를 멈추지 않고 잰 시간) ===== */
+const fmtSec = t => { const m = Math.floor(t / 60), sec = t % 60; return m ? `${m}분 ${sec}초` : `${sec}초`; };
+function cumValue(g, r){
+  const k = tkey(g, r), m = (cur.tx[k + SEP + "m"] || "").trim(), sec = (cur.tx[k + SEP + "s"] || "").trim();
+  if (!m && !sec) return {state:"empty"};
+  if (+sec > 59) return {state:"bad"};
+  return {state:"ok", sec:(+m || 0) * 60 + (+sec || 0)};
+}
+/* 문제 안의 누적 시간 칸을 순서대로 보고, 칸마다 그 문항에 걸린 시간을 계산 */
+function cumTimes(P){
+  const rows = new Map(); let prev = {state:"ok", sec:0}, total = null;
+  if (P) P.groups.forEach(g => {
+    if (g.mode !== "check") return;
+    g.items.forEach(line => {
+      const r = parseLine(line); if (r.kind !== "cum") return;
+      const v = cumValue(g, r); let res;
+      if (v.state === "empty") res = {state:"empty"};
+      else if (v.state === "bad") res = {state:"bad", msg:"초는 0~59로 적어 주세요"};
+      else if (prev.state !== "ok") res = {state:"wait", cum:v.sec, msg: prev.state === "bad" ? "앞 문항 시간을 확인해 주세요" : "앞 문항 누적 시간을 적어 주세요"};
+      else if (v.sec < prev.sec) res = {state:"neg", cum:v.sec, msg:`앞 문항(누적 ${fmtSec(prev.sec)})보다 작아요`};
+      else res = {state:"ok", cum:v.sec, dur:v.sec - prev.sec};
+      if (v.state === "ok") total = v.sec;
+      rows.set(tkey(g, r), res);
+      prev = v;
+    });
+  });
+  return {rows, total};
+}
+
 /* ===== 스터디 기본 문제 (js/study-problems.js) ===== */
 const BASE = (typeof STUDY_LIST !== "undefined" && Array.isArray(STUDY_LIST) ? STUDY_LIST : []).map(x => ({
-  id: x.id, label: x.label || "", name: x.name || "",
+  id: x.id, label: x.label || "", name: x.name || "", limit: +x.limit || 0,
   groups: x.groups.map(([name, items, mode]) => ({name, items: items.slice(), mode: mode === "check" ? "check" : "ox"}))
 }));
 const BASE_BY_ID = Object.fromEntries(BASE.map(b => [b.id, b]));
@@ -102,7 +133,7 @@ function rebuild(){
   const base = BASE.map(b => {
     const ov = store.overrides[b.id];
     const label = ov ? ov.label : b.label, name = ov ? ov.name : b.name;
-    return {id:b.id, kind:"base", edited:!!ov, label, name, title:titleOf(label, name), short:name || label, groups: ov ? ov.groups : b.groups};
+    return {id:b.id, kind:"base", edited:!!ov, label, name, title:titleOf(label, name), short:name || label, limit:b.limit, groups: ov ? ov.groups : b.groups};
   });
   const mine = store.custom.map(c => ({
     id:c.id, kind:"custom", label:c.label, name:c.name, title:titleOf(c.label, c.name), short:c.name || c.label, groups:c.groups
@@ -184,6 +215,14 @@ function render(){
       html += `<div class="card cg"><h2>${esc(g.name)}${badge}</h2>`;
       g.items.forEach(line => {
         const r = parseLine(line);
+        if (r.kind === "cum") {
+          const k = tkey(g, r), km = k + SEP + "m", ks = k + SEP + "s";
+          html += `<div class="ckrow cumrow"><div class="cklabel">${esc(r.label)}</div><div class="cum">` +
+            `<input type="text" class="cumin" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" enterkeyhint="next" data-k="${esc(km)}" value="${esc(cur.tx[km] || "")}" aria-label="${esc(g.name)} 누적 시간 분"><span class="cumu">분</span>` +
+            `<input type="text" class="cumin sec" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off" enterkeyhint="done" data-k="${esc(ks)}" value="${esc(cur.tx[ks] || "")}" aria-label="${esc(g.name)} 누적 시간 초"><span class="cumu">초</span>` +
+            `<span class="cumout" data-cum="${esc(k)}" aria-live="polite"></span></div></div>`;
+          return;
+        }
         if (r.kind === "text") {
           const k = tkey(g, r);
           html += `<div class="ckrow"><div class="cklabel">${esc(r.label)}</div><textarea class="cktext" rows="1" data-k="${esc(k)}" placeholder="${esc(TEXT_PH[r.label] || "")}" aria-label="${esc(r.label)}">${esc(cur.tx[k] || "")}</textarea></div>`;
@@ -230,9 +269,23 @@ $("#sheet").addEventListener("change", e => {
   summary();
 });
 $("#sheet").addEventListener("input", e => {
+  if (e.target.classList.contains("cumin")) {
+    const max = e.target.classList.contains("sec") ? 2 : 3;
+    const v = e.target.value.replace(/\D/g, "").slice(0, max);
+    if (v !== e.target.value) e.target.value = v;
+    if (v) cur.tx[e.target.dataset.k] = v; else delete cur.tx[e.target.dataset.k];
+    summary(); return;
+  }
   if (e.target.classList.contains("cktext")) { cur.tx[e.target.dataset.k] = e.target.value; grow(e.target); summary(); return; }
   const item = e.target.closest(".item"); if (!item) return;
   cur.m[+item.dataset.i] = e.target.value; summary();
+});
+
+$("#sheet").addEventListener("keydown", e => {
+  if (e.key !== "Enter" || !e.target.classList.contains("cumin")) return;
+  e.preventDefault();
+  if (e.target.classList.contains("sec")) e.target.blur();
+  else e.target.parentElement.querySelector(".cumin.sec").focus();
 });
 
 function summary(){
@@ -240,6 +293,17 @@ function summary(){
   const items = flatItems(cur.p);
   const d = new Date();
   $("#meta").textContent = `${P ? P.title : "-"} · 실연자 ${cur.who||"-"} · 채점자 ${cur.by||"-"} · ${d.getMonth()+1}월 ${d.getDate()}일`;
+
+  // 누적 시간 → 문항별 걸린 시간 (칸 옆에 바로 표시)
+  const CT = cumTimes(P);
+  document.querySelectorAll("#sheet .cumout").forEach(el => {
+    const c = CT.rows.get(el.dataset.cum);
+    el.classList.toggle("warn", !!c && c.state !== "ok" && c.state !== "empty");
+    if (!c || c.state === "empty") el.textContent = "";
+    else if (c.state === "ok") el.innerHTML = `→ 이 문항 <b>${fmtSec(c.dur)}</b>`;
+    else el.textContent = c.msg;
+  });
+  document.querySelectorAll("#sheet .cumin.sec").forEach(el => el.classList.toggle("bad", +el.value > 59));
 
   // 묶음별 조건 채움/전체 + 체크박스 묶음 요약
   const conds = [], cres = [];
@@ -253,10 +317,16 @@ function summary(){
     if (el) { el.textContent = `조건 ${got}/${tot}`; el.classList.toggle("full", tot > 0 && got === tot); }
     if (g.mode !== "check") { if (tot) conds.push({name:g.name, got, tot}); return; }
 
-    let time = "", touched = false;
+    let time = "", timeWarn = false, touched = false;
     const missed = [], lines = [];
     g.items.forEach(line => {
       const r = parseLine(line);
+      if (r.kind === "cum") {
+        const c = CT.rows.get(tkey(g, r)); if (!c || c.state === "empty") return;
+        touched = true; timeWarn = c.state !== "ok";
+        time = c.state === "ok" ? `${fmtSec(c.dur)} (누적 ${fmtSec(c.cum)})` : (c.cum != null ? `누적 ${fmtSec(c.cum)} · ${c.msg}` : c.msg);
+        return;
+      }
       if (r.kind === "text") {
         const v = (cur.tx[tkey(g, r)] || "").trim(); if (!v) return;
         touched = true;
@@ -272,7 +342,7 @@ function summary(){
     if (!tot && !touched) return;
     cres.push(`<div class="cres"><div class="cr-h"><b>${esc(g.name)}</b>` +
       (tot ? `<span class="cr-c ${got === tot ? "full" : ""}">조건 ${got}/${tot}</span>` : "") +
-      (time ? `<span class="cr-t">${esc(time)}</span>` : "") + `</div>` +
+      (time ? `<span class="cr-t ${timeWarn ? "warn" : ""}">${esc(time)}</span>` : "") + `</div>` +
       (touched && missed.length ? `<div class="cr-line cr-miss"><span class="cr-l">못 채운 조건</span>${missed.map(esc).join(", ")}</div>` : "") +
       lines.join("") + `</div>`);
   });
@@ -299,6 +369,7 @@ function summary(){
   const cs = conds.map(c => `<li><span>${esc(c.name)}</span><b class="${c.got===c.tot?"full":""}">${c.got}/${c.tot}</b></li>`).join("");
   $("#missbox").innerHTML =
     (cres.length?`<p class="note" style="margin:10px 0 0">문항별 평가</p>${cres.join("")}`:"")+
+    (CT.total != null ? `<div class="cr-total ${P.limit && CT.total > P.limit * 60 ? "over" : ""}"><span>전체 답변 시간</span><b>${fmtSec(CT.total)}${P.limit ? ` / ${P.limit}분` : ""}</b></div>` : "")+
     (cs?`<p class="note" style="margin:10px 0 0">문항별 조건 (채움/전체)</p><ul class="condsum">${cs}</ul>`:"")+
     (xs?`<p class="note" style="margin:10px 0 0">놓친 조건</p><ul class="miss">${xs}</ul>`:"")+
     (qs?`<p class="note" style="margin:10px 0 0">더 분명하게 보여 줄 것</p><ul class="miss">${qs}</ul>`:"")+

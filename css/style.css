@@ -153,3 +153,16 @@ h2 .cond.full{color:var(--ok);background:var(--ok-soft);border-color:transparent
   .cklabel{padding-top:0;flex:none}
   .cktext{width:100%}
 }
+
+/* ===== 추가: 누적 시간 (분·초 칸) ===== */
+.cum{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+input.cumin[type=text]{width:3.6em;text-align:center;padding:7px 4px;font-size:16px}
+input.cumin.bad[type=text]{border-color:var(--no);background:var(--no-soft)}
+.cumu{font-size:14px;color:var(--sub);margin-right:4px}
+.cumout{font-size:14px;color:var(--sub)}
+.cumout b{color:var(--ink)}
+.cumout.warn{color:var(--no)}
+.cr-t.warn{color:var(--no)}
+.cr-total{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:14px}
+.cr-total b{font-size:15px;white-space:nowrap}
+.cr-total.over b{color:var(--no)}
