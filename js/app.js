@@ -6,6 +6,7 @@
      · 체크박스 묶음: 한 줄이
          "라벨: 옵션 | 옵션"        체크박스 여러 개 (|| 뒤 옵션은 '아쉬움'으로 빨갛게)
          "라벨:"                    적는 칸 (예: 시간:, 피드백:)
+         "조건: 옵션 | 옵션"        조건마다 체크박스 + 답변 메모 칸, 채움/전체를 셈
          "누적 시간:"               분·초 칸. 스톱워치 누적 시간을 적으면 앞 문항과의 차이로 그 문항 시간을 계산
          "그냥 글"                  체크박스 하나
    - '조건' 라벨 줄의 옵션, '조건 ·'으로 시작하는 항목은 묶음마다 채움/전체를 셈
@@ -37,6 +38,7 @@ function parseLine(line){
 // 체크박스는 C, 적는 칸은 T로 시작하는 글자 키 (HTML 속성에 그대로 들어가도 안전한 문자만 사용)
 const okey = (g, r, o) => "C" + SEP + g.name + SEP + r.label + SEP + o.t;
 const tkey = (g, r) => "T" + SEP + g.name + SEP + r.label;
+const nkey = (g, r, o) => "N" + SEP + g.name + SEP + r.label + SEP + o.t;  // 조건별 답변 메모
 const TEXT_PH = {"시간":"예: 4분 15초", "피드백":"짧게 메모"};
 
 /* ===== 누적 시간 (스톱워치를 멈추지 않고 잰 시간) ===== */
@@ -228,6 +230,14 @@ function render(){
           html += `<div class="ckrow"><div class="cklabel">${esc(r.label)}</div><textarea class="cktext" rows="1" data-k="${esc(k)}" placeholder="${esc(TEXT_PH[r.label] || "")}" aria-label="${esc(r.label)}">${esc(cur.tx[k] || "")}</textarea></div>`;
           return;
         }
+        if (r.cond) {
+          html += `<div class="ckrow condrow"><div class="cklabel">${esc(r.label)}</div><div class="condlist">` +
+            r.opts.map(o => { const k = okey(g, r, o), nk = nkey(g, r, o);
+              return `<label class="ck"><input type="checkbox" data-k="${esc(k)}" ${cur.ck[k] ? "checked" : ""}><span>${esc(o.t)}</span></label>` +
+                `<textarea class="cknote" rows="1" data-k="${esc(nk)}" placeholder="면접자가 한 말" aria-label="${esc(o.t)} 답변 메모">${esc(cur.tx[nk] || "")}</textarea>`; }).join("") +
+            `</div></div>`;
+          return;
+        }
         html += `<div class="ckrow ${r.label ? "" : "one"}">${r.label ? `<div class="cklabel">${esc(r.label)}</div>` : ""}<div class="ckopts">` +
           r.opts.map(o => { const k = okey(g, r, o);
             return `<label class="ck ${o.bad ? "bad" : o.good ? "good" : ""}"><input type="checkbox" data-k="${esc(k)}" ${cur.ck[k] ? "checked" : ""}><span>${esc(o.t)}</span></label>`; }).join("") +
@@ -247,7 +257,7 @@ function render(){
     html += `</div>`;
   });
   $("#sheet").innerHTML = html;
-  $("#sheet").querySelectorAll(".cktext").forEach(grow);
+  $("#sheet").querySelectorAll(".cktext, .cknote").forEach(grow);
   summary();
 }
 function grow(ta){ ta.style.height = "auto"; ta.style.height = Math.max(38, ta.scrollHeight + 2) + "px"; }
@@ -276,7 +286,7 @@ $("#sheet").addEventListener("input", e => {
     if (v) cur.tx[e.target.dataset.k] = v; else delete cur.tx[e.target.dataset.k];
     summary(); return;
   }
-  if (e.target.classList.contains("cktext")) { cur.tx[e.target.dataset.k] = e.target.value; grow(e.target); summary(); return; }
+  if (e.target.classList.contains("cktext") || e.target.classList.contains("cknote")) { cur.tx[e.target.dataset.k] = e.target.value; grow(e.target); summary(); return; }
   const item = e.target.closest(".item"); if (!item) return;
   cur.m[+item.dataset.i] = e.target.value; summary();
 });
@@ -318,7 +328,7 @@ function summary(){
     if (g.mode !== "check") { if (tot) conds.push({name:g.name, got, tot}); return; }
 
     let time = "", timeWarn = false, touched = false;
-    const missed = [], lines = [];
+    const missed = [], lines = [], answers = [];
     g.items.forEach(line => {
       const r = parseLine(line);
       if (r.kind === "cum") {
@@ -336,7 +346,15 @@ function summary(){
       }
       const on = r.opts.filter(o => cur.ck[okey(g, r, o)]);
       nChecked += on.length; if (on.length) touched = true;
-      if (r.cond) { r.opts.forEach(o => { if (!cur.ck[okey(g, r, o)]) missed.push(o.t); }); return; }
+      if (r.cond) {
+        r.opts.forEach(o => {
+          const done = !!cur.ck[okey(g, r, o)];
+          if (!done) missed.push(o.t);
+          const n = (cur.tx[nkey(g, r, o)] || "").trim();
+          if (n) { touched = true; answers.push(`<div class="cr-ans"><span class="cr-ck ${done ? "good" : "dim"}">${done ? "✓" : "–"} ${esc(o.t)}</span><span class="cr-note">${esc(n)}</span></div>`); }
+        });
+        return;
+      }
       if (on.length) lines.push(`<div class="cr-line">${r.label ? `<span class="cr-l">${esc(r.label)}</span>` : ""}${on.map(o => `<span class="cr-ck ${o.bad ? "bad" : o.good ? "good" : ""}">✓ ${esc(o.t)}</span>`).join("")}</div>`);
     });
     if (!tot && !touched) return;
@@ -344,6 +362,7 @@ function summary(){
       (tot ? `<span class="cr-c ${got === tot ? "full" : ""}">조건 ${got}/${tot}</span>` : "") +
       (time ? `<span class="cr-t ${timeWarn ? "warn" : ""}">${esc(time)}</span>` : "") + `</div>` +
       (touched && missed.length ? `<div class="cr-line cr-miss"><span class="cr-l">못 채운 조건</span>${missed.map(esc).join(", ")}</div>` : "") +
+      (answers.length ? `<div class="cr-answers"><span class="cr-l">답변 메모</span>${answers.join("")}</div>` : "") +
       lines.join("") + `</div>`);
   });
 

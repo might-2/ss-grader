@@ -166,3 +166,14 @@ input.cumin.bad[type=text]{border-color:var(--no);background:var(--no-soft)}
 .cr-total{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:14px}
 .cr-total b{font-size:15px;white-space:nowrap}
 .cr-total.over b{color:var(--no)}
+
+/* ===== 추가: 조건별 답변 메모 ===== */
+.condlist{display:grid;grid-template-columns:fit-content(52%) minmax(0,1fr);gap:6px 8px;align-items:start;flex:1;min-width:0}
+.condlist .ck{white-space:normal;min-height:38px}
+.cknote{min-height:38px;padding:7px 10px;resize:vertical;font-size:14px}
+.cr-answers{margin-top:6px}
+.cr-ans{display:flex;gap:8px;align-items:baseline;font-size:13.5px;line-height:1.6;margin-top:3px}
+.cr-ans .cr-ck{flex:0 0 auto;margin-right:0}
+.cr-ck.dim{color:var(--sub)}
+.cr-note{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.cr-answers .cr-l{display:block;font-size:13.5px}
